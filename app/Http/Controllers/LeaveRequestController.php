@@ -153,7 +153,7 @@ class LeaveRequestController extends Controller
             ]);
         }
 
-        $status = $validated['type'] === 'remote' ? 'approved' : 'pending';
+        $status = 'pending';
 
         $approvedBy = $validated['type'] === 'remote' ? auth()->id() : null;
         $approvedAt = $validated['type'] === 'remote' ? now() : null;
@@ -224,9 +224,10 @@ class LeaveRequestController extends Controller
             ]);
         }
 
-        $status = $validated['type'] === 'remote' ? 'approved' : 'pending';
+        $status = 'pending';
         $approvedBy = $validated['type'] === 'remote' ? auth()->id() : null;
         $approvedAt = $validated['type'] === 'remote' ? now() : null;
+        $isHourly = $validated['type'] === 'hourly_leave';
 
         // 5. ذخیره user_id جدید در آپدیت
         $leaveRequest->update([
@@ -234,8 +235,8 @@ class LeaveRequestController extends Controller
             'type' => $validated['type'],
             'start_date' => $startDate,
             'end_date' => $endDate,
-            'start_time' => $validated['start_time'] ?? null,
-            'end_time' => $validated['end_time'] ?? null,
+            'start_time' => $isHourly ? ($validated['start_time'] ?? null) : null,
+            'end_time' => $isHourly ? ($validated['end_time'] ?? null) : null,
             'note' => $validated['note'] ?? null,
             'status' => $status,
             'approved_by' => $approvedBy,
@@ -323,6 +324,7 @@ class LeaveRequestController extends Controller
         $events = $query->get()->map(function (LeaveRequest $leaveRequest) {
             $color = $leaveRequest->type_color;
             $isPending = $leaveRequest->isPending();
+            $isRejected = $leaveRequest->status === 'rejected';
             $userName = $leaveRequest->user?->name ?? 'کاربر';
 
             $title = $userName.' - '.$leaveRequest->type_label;
@@ -352,7 +354,13 @@ class LeaveRequestController extends Controller
                 $end = $endDate->copy()->addDay()->format('Y-m-d');
             }
 
-            $bgColor = $isPending ? '#9CA3AF' : $color;
+            if ($isRejected) {
+                $bgColor = '#EF4444';
+            } elseif ($isPending) {
+                $bgColor = '#9CA3AF';
+            } else {
+                $bgColor = $color;
+            }
 
             $startAt = $leaveRequest->start_at ?? $leaveRequest->start_date;
             $canModify = ($leaveRequest->user_id === auth()->id() || auth()->user()?->role === 'manager')
@@ -377,6 +385,7 @@ class LeaveRequestController extends Controller
                     'hours' => $hours,
                     'note' => $leaveRequest->note,
                     'isPending' => $isPending,
+                    'isRejected' => $isRejected,
                     'status' => $leaveRequest->status,
                     'jalaliStart' => $this->toJalaliString($leaveRequest->start_date),
                     'jalaliEnd' => $this->toJalaliString($leaveRequest->end_date),
@@ -384,7 +393,10 @@ class LeaveRequestController extends Controller
                     'endTime' => $leaveRequest->end_time ? substr($leaveRequest->end_time, 0, 5) : null,
                     'canModify' => $canModify,
                 ],
-                'classNames' => $isPending ? ['fc-event-pending'] : [],
+                'classNames' => array_values(array_filter([
+                    $isPending ? 'fc-event-pending' : null,
+                    $isRejected ? 'fc-event-rejected' : null,
+                ])),
             ];
         });
 

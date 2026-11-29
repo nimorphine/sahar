@@ -38,6 +38,7 @@
         .fc .fc-day-today { background-color: #EFF6FF !important; }
         .fc .fc-day-past { background-color: #F3F4F6 !important; opacity: 0.7; }
         .fc .fc-daygrid-day-frame { min-height: 80px; }
+        .fc-event-rejected {opacity: 0.55 !important; text-decoration: line-through !important;}
 
         /* Datepicker override for RTL */
         .datepicker-plot-area { direction: rtl; }
@@ -60,12 +61,12 @@
                  x-show="show"
                  x-transition
                  x-init="setTimeout(() => show = false, 4000)"
-                 class="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3 text-green-800">
+                 class="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3 text-green-800 ">
                 <svg class="h-5 w-5 text-green-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
                 </svg>
-                <span class="text-sm font-medium">{{ session('success') }}</span>
-                <button @click="show = false" class="me-auto text-green-400 hover:text-green-600">
+                <span class="text-sm font-medium flex-1">{{ session('success') }}</span>
+                <button @click="show = false" class="ms-auto shrink-0 text-green-400 hover:text-green-600">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                     </svg>
@@ -149,7 +150,7 @@
                         <span class="h-2.5 w-2.5 rounded-full bg-purple-500"></span> ساعتی
                     </span>
                     <span class="flex items-center gap-1">
-                        <span class="h-2.5 w-2.5 rounded-full bg-red-500"></span> استعلاجی
+                        <span class="h-2.5 w-2.5 rounded-full bg-teal-500"></span> استعلاجی
                     </span>
                 </div>
             </div>
@@ -235,11 +236,14 @@
                                 <div class="space-y-1 flex-1 flex flex-col justify-start overflow-hidden">
                                     <template x-for="ev in day.events.slice(0, 3)" :key="ev.id || (ev.title + ev.type)">
                                         <div class="text-[11px] leading-tight px-1.5 py-0.5 rounded-md truncate font-medium transition-all"
-                                             :style="ev.isPending 
-                                                 ? 'border: 1.5px dashed ' + (typeColorsHex[ev.type] || '#9CA3AF') + '; color: #374151; background: transparent;' 
-                                                 : 'background-color: ' + (typeColorsHex[ev.type] || '#3B82F6') + '; color: #ffffff;'"
-                                             :title="ev.title"
-                                             x-text="ev.title">
+                                            :class="ev.isRejected ? 'line-through opacity-65' : ''"
+                                            :style="ev.isRejected
+                                                ? 'background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5;'
+                                                : (ev.isPending
+                                                    ? 'border: 1.5px dashed ' + (typeColorsHex[ev.type] || '#9CA3AF') + '; color: #374151; background: transparent;'
+                                                    : 'background-color: ' + (typeColorsHex[ev.type] || '#3B82F6') + '; color: #ffffff;')"
+                                            :title="ev.title + (ev.isRejected ? ' (رد شده)' : '')"
+                                            x-text="ev.title">
                                         </div>
                                     </template>
 
@@ -263,7 +267,7 @@
                 date: '',
                 events: [],
                 isPast: false,
-                typeColors: { remote: 'bg-blue-100 text-blue-800', daily_leave: 'bg-amber-100 text-amber-800', hourly_leave: 'bg-purple-100 text-purple-800', sick_leave: 'bg-red-100 text-red-800' },
+                typeColors: { remote: 'bg-blue-100 text-blue-800', daily_leave: 'bg-amber-100 text-amber-800', hourly_leave: 'bg-purple-100 text-purple-800', sick_leave: 'bg-teal-100 text-teal-800' },
                 openCreate() {
                     this.show = false;
                     window.dispatchEvent(new CustomEvent('open-leave-modal-with-date', { detail: { date: this.date } }));
@@ -308,6 +312,7 @@
                                           :class="typeColors[ev.type] || 'bg-gray-100 text-gray-700'"
                                           x-text="ev.typeLabel"></span>
                                     <span x-show="ev.isPending" class="inline-flex items-center rounded-full bg-yellow-50 px-2 py-0.5 text-xs text-yellow-700">⏳ در انتظار</span>
+                                    <span x-show="ev.isRejected" class="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">رد شده</span>
                                 </div>
                                 <p x-show="ev.startTime || ev.endTime || ev.hours" class="text-xs text-gray-500 mt-0.5">
                                     <span x-show="ev.startTime && ev.endTime" x-text="'از ' + ev.startTime + ' تا ' + ev.endTime"></span>
@@ -388,7 +393,7 @@
                     'remote': '#3B82F6',
                     'daily_leave': '#F59E0B',
                     'hourly_leave': '#8B5CF6',
-                    'sick_leave': '#EF4444'
+                    'sick_leave': '#14B8A6'
                 },
                 firstDayOffset: 0,
                 days: [],
@@ -560,6 +565,8 @@
                                 title: ev.title || '',
                                 type: p.type || '',
                                 isPending: p.isPending || false,
+                                isRejected: Boolean(p.isRejected || p.status === 'rejected'),
+                                status: p.status || 'approved',
                                 color: ev.color || ev.backgroundColor
                             };
                         });
@@ -597,6 +604,8 @@
                     hours:       p.hours     || null,
                     note:        p.note      || '',
                     isPending:   p.isPending || false,
+                    isRejected:  p.isRejected ?? (p.status === 'rejected'),
+                    status:      p.status || 'approved',
                     canModify:   p.canModify || false,
                     jalaliStart: p.jalaliStart || '',
                     jalaliEnd:   p.jalaliEnd || '',
