@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LeaveRequestController extends Controller
 {
@@ -42,82 +43,6 @@ class LeaveRequestController extends Controller
         return view('leave.dashboard', compact('todayRemote', 'todayLeave', 'pendingRequests', 'users'));
     }
 
-    /**
-     * Display monthly hourly leave summary report for managers.
-     */
-    public function hourlyReport(Request $request): View
-    {
-        abort_unless(auth()->user()->role === 'manager', 403);
-
-        [$currentJalaliYear, $currentJalaliMonth] = array_map('intval', explode('/', $this->toJalaliString(Carbon::today())));
-
-        $summaryYear = (int) ($request->input('summary_year') ?: $currentJalaliYear);
-        if ($summaryYear < 1300 || $summaryYear > 1500) {
-            $summaryYear = $currentJalaliYear;
-        }
-
-        $summaryMonth = (int) ($request->input('summary_month') ?: $currentJalaliMonth);
-        if ($summaryMonth < 1 || $summaryMonth > 12) {
-            $summaryMonth = $currentJalaliMonth;
-        }
-
-        $monthStart = $this->jalaliToGregorian(sprintf('%04d/%02d/01', $summaryYear, $summaryMonth));
-        if ($summaryMonth <= 6) {
-            $daysInMonth = 31;
-        } elseif ($summaryMonth <= 11) {
-            $daysInMonth = 30;
-        } else {
-            $esfand30 = $this->jalaliToGregorian(sprintf('%04d/12/30', $summaryYear));
-            $daysInMonth = $this->toJalaliString($esfand30) === sprintf('%04d/12/30', $summaryYear) ? 30 : 29;
-        }
-        $monthEnd = $this->jalaliToGregorian(sprintf('%04d/%02d/%02d', $summaryYear, $summaryMonth, $daysInMonth));
-
-        $monthlyCapHours = 8;
-        $capMinutes = $monthlyCapHours * 60;
-
-        $users = User::select('id', 'name')->orderBy('name')->get();
-
-        $hourlyRequestsByUser = LeaveRequest::query()
-            ->where('type', 'hourly_leave')
-            ->where('status', 'approved')
-            ->whereBetween('start_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
-            ->get(['user_id', 'start_time', 'end_time'])
-            ->groupBy('user_id');
-
-        $hourlySummary = $users->map(function (User $user) use ($hourlyRequestsByUser, $capMinutes): array {
-            $requests = $hourlyRequestsByUser->get($user->id, collect());
-
-            $totalMinutes = $requests->sum(function (LeaveRequest $item): int {
-                if (! $item->start_time || ! $item->end_time) {
-                    return 0;
-                }
-
-                return max(0, (int) Carbon::parse($item->start_time)->diffInMinutes(Carbon::parse($item->end_time), false));
-            });
-
-            $equivalentDays = round($totalMinutes / 480, 1);
-            $percentage = $capMinutes > 0 ? round(($totalMinutes / $capMinutes) * 100, 1) : 0.0;
-
-            return [
-                'user_id' => $user->id,
-                'user_name' => $user->name,
-                'count' => $requests->count(),
-                'total_minutes' => $totalMinutes,
-                'duration_label' => $this->formatPersianDuration($totalMinutes),
-                'equivalent_days' => $equivalentDays,
-                'percentage' => $percentage,
-            ];
-        })
-            ->sortByDesc('total_minutes')
-            ->values();
-
-        return view('leave.hourly-report', compact(
-            'hourlySummary',
-            'summaryYear',
-            'summaryMonth',
-            'monthlyCapHours'
-        ));
-    }
 
     /**
      * Store a new leave request.
@@ -440,7 +365,7 @@ class LeaveRequestController extends Controller
     /**
      * Convert a Gregorian date to Jalali string (YYYY/MM/DD).
      */
-    private function toJalaliString(Carbon|string $date): string
+    public function toJalaliString(Carbon|string $date): string
     {
         $carbon = $date instanceof Carbon ? $date : Carbon::parse($date);
 
@@ -632,6 +557,359 @@ class LeaveRequestController extends Controller
         }, $fileName, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+     /**
+     * Display monthly hourly leave summary report for managers.
+     */
+    public function hourlyReport(Request $request): View
+    {
+        abort_unless(auth()->user()->role === 'manager', 403);
+
+        [$currentJalaliYear, $currentJalaliMonth] = array_map('intval', explode('/', $this->toJalaliString(Carbon::today())));
+
+        $summaryYear = (int) ($request->input('summary_year') ?: $currentJalaliYear);
+        if ($summaryYear < 1300 || $summaryYear > 1500) {
+            $summaryYear = $currentJalaliYear;
+        }
+
+        $summaryMonth = (int) ($request->input('summary_month') ?: $currentJalaliMonth);
+        if ($summaryMonth < 1 || $summaryMonth > 12) {
+            $summaryMonth = $currentJalaliMonth;
+        }
+
+        $monthStart = $this->jalaliToGregorian(sprintf('%04d/%02d/01', $summaryYear, $summaryMonth));
+        if ($summaryMonth <= 6) {
+            $daysInMonth = 31;
+        } elseif ($summaryMonth <= 11) {
+            $daysInMonth = 30;
+        } else {
+            $esfand30 = $this->jalaliToGregorian(sprintf('%04d/12/30', $summaryYear));
+            $daysInMonth = $this->toJalaliString($esfand30) === sprintf('%04d/12/30', $summaryYear) ? 30 : 29;
+        }
+        $monthEnd = $this->jalaliToGregorian(sprintf('%04d/%02d/%02d', $summaryYear, $summaryMonth, $daysInMonth));
+
+        $monthlyCapHours = 8;
+        $capMinutes = $monthlyCapHours * 60;
+
+        $users = User::select('id', 'name')->orderBy('name')->get();
+
+        $hourlyRequestsByUser = LeaveRequest::query()
+            ->where('type', 'hourly_leave')
+            ->where('status', 'approved')
+            ->whereBetween('start_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            ->get(['user_id', 'start_time', 'end_time'])
+            ->groupBy('user_id');
+
+        $hourlySummary = $users->map(function (User $user) use ($hourlyRequestsByUser, $capMinutes): array {
+            $requests = $hourlyRequestsByUser->get($user->id, collect());
+
+            $totalMinutes = $requests->sum(function (LeaveRequest $item): int {
+                if (! $item->start_time || ! $item->end_time) {
+                    return 0;
+                }
+
+                return max(0, (int) Carbon::parse($item->start_time)->diffInMinutes(Carbon::parse($item->end_time), false));
+            });
+
+            $equivalentDays = round($totalMinutes / 480, 1);
+            $percentage = $capMinutes > 0 ? round(($totalMinutes / $capMinutes) * 100, 1) : 0.0;
+
+            return [
+                'user_id' => $user->id,
+                'user_name' => $user->name,
+                'count' => $requests->count(),
+                'total_minutes' => $totalMinutes,
+                'duration_label' => $this->formatPersianDuration($totalMinutes),
+                'equivalent_days' => $equivalentDays,
+                'percentage' => $percentage,
+            ];
+        })
+            ->sortByDesc('total_minutes')
+            ->values();
+
+        return view('leave.hourly-report', compact(
+            'hourlySummary',
+            'summaryYear',
+            'summaryMonth',
+            'monthlyCapHours'
+        ));
+    }
+
+    /**
+     * Display monthly or annual leave and remote summary report per member.
+     */
+    public function summaryReport(Request $request): View
+    {
+        abort_unless(auth()->user()->role === 'manager', 403);
+
+        $data = $this->buildSummaryReportData($request);
+
+        return view('leave.summary-report', $data);
+    }
+
+    /**
+     * Export monthly or annual leave and remote summary report as UTF-8 BOM CSV.
+     */
+    public function exportSummary(Request $request): StreamedResponse
+    {
+        abort_unless(auth()->user()->role === 'manager', 403);
+
+        $data = $this->buildSummaryReportData($request);
+        $statusLabel = $data['statusLabels'][$data['status']] ?? $data['status'];
+
+        $fileName = $data['mode'] === 'yearly'
+            ? sprintf('leave-summary-yearly-%04d.csv', $data['summaryYear'])
+            : sprintf('leave-summary-monthly-%04d-%02d.csv', $data['summaryYear'], $data['summaryMonth']);
+
+        return response()->streamDownload(function () use ($data, $statusLabel): void {
+            $handle = fopen('php://output', 'w');
+
+            // افزودن UTF-8 BOM برای نمایش صحیح حروف فارسی در اکسل ویندوز
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            fputcsv($handle, [
+                'نام عضو',
+                'بازه گزارش',
+                'وضعیت درخواست',
+                'مرخصی روزانه (روز)',
+                'مرخصی روزانه (تعداد)',
+                'مرخصی ساعتی (مدت)',
+                'مرخصی ساعتی (معادل روز)',
+                'مرخصی ساعتی (تعداد)',
+                'استعلاجی (روز)',
+                'استعلاجی (تعداد)',
+                'دورکاری (روز)',
+                'دورکاری (تعداد)',
+                'مجموع روزها',
+            ]);
+
+            foreach ($data['memberSummary'] as $row) {
+                fputcsv($handle, [
+                    $row['user_name'],
+                    $data['periodLabel'],
+                    $statusLabel,
+                    $row['daily_leave']['days'],
+                    $row['daily_leave']['count'],
+                    $row['hourly_leave']['duration_label'],
+                    $row['hourly_leave']['equivalent_days'],
+                    $row['hourly_leave']['count'],
+                    $row['sick_leave']['days'],
+                    $row['sick_leave']['count'],
+                    $row['remote']['days'],
+                    $row['remote']['count'],
+                    $row['total_leave_days'],
+                ]);
+            }
+
+            fclose($handle);
+        }, $fileName, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * Build aggregated monthly/annual summary data for the report view and export.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildSummaryReportData(Request $request): array
+    {
+        [$currentJalaliYear, $currentJalaliMonth] = array_map('intval', explode('/', $this->toJalaliString(Carbon::today())));
+
+        $mode = $request->input('mode', 'monthly');
+        if (! in_array($mode, ['monthly', 'yearly'], true)) {
+            $mode = 'monthly';
+        }
+
+        $summaryYear = (int) ($request->input('summary_year') ?: $currentJalaliYear);
+        if ($summaryYear < 1300 || $summaryYear > 1500) {
+            $summaryYear = $currentJalaliYear;
+        }
+
+        $summaryMonth = (int) ($request->input('summary_month') ?: $currentJalaliMonth);
+        if ($summaryMonth < 1 || $summaryMonth > 12) {
+            $summaryMonth = $currentJalaliMonth;
+        }
+
+        $selectedUserId = $request->filled('user_id') ? $request->integer('user_id') : null;
+        if ($selectedUserId !== null && $selectedUserId <= 0) {
+            $selectedUserId = null;
+        }
+
+        $status = $request->input('status', 'approved');
+        if (! in_array($status, ['approved', 'pending', 'rejected', 'all'], true)) {
+            $status = 'approved';
+        }
+
+        if ($mode === 'yearly') {
+            $periodStart = $this->jalaliToGregorian(sprintf('%04d/01/01', $summaryYear))->startOfDay();
+            $esfandDays = $this->getJalaliMonthDays($summaryYear, 12);
+            $periodEnd = $this->jalaliToGregorian(sprintf('%04d/12/%02d', $summaryYear, $esfandDays))->startOfDay();
+            $periodLabel = 'سال '.$this->toPersianDigits($summaryYear);
+        } else {
+            $periodStart = $this->jalaliToGregorian(sprintf('%04d/%02d/01', $summaryYear, $summaryMonth))->startOfDay();
+            $daysInMonth = $this->getJalaliMonthDays($summaryYear, $summaryMonth);
+            $periodEnd = $this->jalaliToGregorian(sprintf('%04d/%02d/%02d', $summaryYear, $summaryMonth, $daysInMonth))->startOfDay();
+            $periodLabel = $this->jalaliMonthName($summaryMonth).' '.$this->toPersianDigits($summaryYear);
+        }
+
+        $allUsers = User::select('id', 'name')->orderBy('name')->get();
+        $users = $selectedUserId
+            ? $allUsers->where('id', $selectedUserId)->values()
+            : $allUsers;
+
+        $requestsByUser = LeaveRequest::query()
+            ->when($selectedUserId, fn ($q) => $q->where('user_id', $selectedUserId))
+            ->when($status !== 'all', fn ($q) => $q->where('status', $status))
+            ->where('start_date', '<=', $periodEnd->toDateString())
+            ->where('end_date', '>=', $periodStart->toDateString())
+            ->get(['user_id', 'type', 'start_date', 'end_date', 'start_time', 'end_time', 'status'])
+            ->groupBy('user_id');
+
+        $memberSummary = $users->map(function (User $user) use ($requestsByUser, $periodStart, $periodEnd): array {
+            $requests = $requestsByUser->get($user->id, collect());
+
+            $stats = [
+                'daily_leave' => ['count' => 0, 'days' => 0],
+                'sick_leave' => ['count' => 0, 'days' => 0],
+                'remote' => ['count' => 0, 'days' => 0],
+                'hourly_leave' => ['count' => 0, 'total_minutes' => 0],
+            ];
+
+            foreach ($requests as $item) {
+                if ($item->type === 'hourly_leave') {
+                    $reqDate = Carbon::parse($item->start_date)->startOfDay();
+                    if ($reqDate->lt($periodStart) || $reqDate->gt($periodEnd)) {
+                        continue;
+                    }
+
+                    $stats['hourly_leave']['count']++;
+                    if ($item->start_time && $item->end_time) {
+                        $minutes = max(0, (int) Carbon::parse($item->start_time)->diffInMinutes(Carbon::parse($item->end_time), false));
+                        $stats['hourly_leave']['total_minutes'] += $minutes;
+                    }
+
+                    continue;
+                }
+
+                if (! isset($stats[$item->type])) {
+                    continue;
+                }
+
+                $reqStart = Carbon::parse($item->start_date)->startOfDay();
+                $reqEnd = Carbon::parse($item->end_date)->startOfDay();
+                $effectiveStart = $reqStart->gt($periodStart) ? $reqStart : $periodStart->copy();
+                $effectiveEnd = $reqEnd->lt($periodEnd) ? $reqEnd : $periodEnd->copy();
+
+                if ($effectiveEnd->lt($effectiveStart)) {
+                    continue;
+                }
+
+                $days = (int) $effectiveStart->diffInDays($effectiveEnd) + 1;
+                $stats[$item->type]['count']++;
+                $stats[$item->type]['days'] += $days;
+            }
+
+            $hourlyMinutes = $stats['hourly_leave']['total_minutes'];
+            $hourlyEquivalentDays = round($hourlyMinutes / 480, 1);
+            $totalLeaveDays = round($stats['daily_leave']['days'] + $stats['sick_leave']['days'] + ($hourlyMinutes / 480) + $stats['remote']['days'], 1);
+
+            return [
+                'user_id' => $user->id,
+                'user_name' => $user->name,
+                'daily_leave' => $stats['daily_leave'],
+                'sick_leave' => $stats['sick_leave'],
+                'remote' => $stats['remote'],
+                'hourly_leave' => [
+                    'count' => $stats['hourly_leave']['count'],
+                    'total_minutes' => $hourlyMinutes,
+                    'duration_label' => $this->formatPersianDuration($hourlyMinutes),
+                    'equivalent_days' => $hourlyEquivalentDays,
+                ],
+                'total_leave_days' => $totalLeaveDays,
+            ];
+        })
+            ->sortByDesc('total_leave_days')
+            ->values();
+
+        $totalHourlyMinutes = (int) $memberSummary->sum('hourly_leave.total_minutes');
+        $totals = [
+            'daily_leave_days' => (int) $memberSummary->sum('daily_leave.days'),
+            'daily_leave_count' => (int) $memberSummary->sum('daily_leave.count'),
+            'hourly_leave_minutes' => $totalHourlyMinutes,
+            'hourly_leave_duration' => $this->formatPersianDuration($totalHourlyMinutes),
+            'hourly_leave_equivalent_days' => round($totalHourlyMinutes / 480, 1),
+            'hourly_leave_count' => (int) $memberSummary->sum('hourly_leave.count'),
+            'sick_leave_days' => (int) $memberSummary->sum('sick_leave.days'),
+            'sick_leave_count' => (int) $memberSummary->sum('sick_leave.count'),
+            'remote_days' => (int) $memberSummary->sum('remote.days'),
+            'remote_count' => (int) $memberSummary->sum('remote.count'),
+            'total_leave_days' => round(
+                $memberSummary->sum('daily_leave.days') + $memberSummary->sum('sick_leave.days') + ($totalHourlyMinutes / 480) + $memberSummary->sum('remote.days'),
+                1
+            ),
+        ];
+
+        $statusLabels = [
+            'approved' => 'تایید شده',
+            'pending' => 'در انتظار تایید',
+            'rejected' => 'رد شده',
+            'all' => 'همه وضعیت‌ها',
+        ];
+
+        return [
+            'mode' => $mode,
+            'summaryYear' => $summaryYear,
+            'summaryMonth' => $summaryMonth,
+            'selectedUserId' => $selectedUserId,
+            'status' => $status,
+            'statusLabels' => $statusLabels,
+            'periodLabel' => $periodLabel,
+            'allUsers' => $allUsers,
+            'memberSummary' => $memberSummary,
+            'totals' => $totals,
+        ];
+    }
+
+    /**
+     * Get the number of days in a Jalali month.
+     */
+    private function getJalaliMonthDays(int $year, int $month): int
+    {
+        if ($month <= 6) {
+            return 31;
+        }
+
+        if ($month <= 11) {
+            return 30;
+        }
+
+        $esfand30 = $this->jalaliToGregorian(sprintf('%04d/12/30', $year));
+
+        return $this->toJalaliString($esfand30) === sprintf('%04d/12/30', $year) ? 30 : 29;
+    }
+
+    /**
+     * Get the Persian name of a Jalali month.
+     */
+    private function jalaliMonthName(int $month): string
+    {
+        return match ($month) {
+            1 => 'فروردین',
+            2 => 'اردیبهشت',
+            3 => 'خرداد',
+            4 => 'تیر',
+            5 => 'مرداد',
+            6 => 'شهریور',
+            7 => 'مهر',
+            8 => 'آبان',
+            9 => 'آذر',
+            10 => 'دی',
+            11 => 'بهمن',
+            12 => 'اسفند',
+            default => '',
+        };
     }
 
 }

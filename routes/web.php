@@ -23,6 +23,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/leave/events', [LeaveRequestController::class, 'events'])->name('leave.events');
     Route::get('/leave-requests/export', [LeaveRequestController::class, 'export'])->name('leave.export');
     Route::get('/leave-requests/hourly-report', [LeaveRequestController::class, 'hourlyReport'])->name('leave.hourly-report');
+    Route::get('/leave-requests/summary-report', [LeaveRequestController::class, 'summaryReport'])->name('leave.summary-report');
+    Route::get('/leave-requests/summary-report/export', [LeaveRequestController::class, 'exportSummary'])->name('leave.summary-report.export');
 });
 
 Route::middleware('auth')->group(function () {

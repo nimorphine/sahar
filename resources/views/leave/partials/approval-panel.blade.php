@@ -41,9 +41,9 @@
                         </div>
                         <div class="text-xs text-gray-500 mt-0.5">
                             @if($request->start_date->equalTo($request->end_date))
-                                {{ $request->start_date->format('Y/m/d') }}
+                                {{ app(\App\Http\Controllers\LeaveRequestController::class)->toJalaliString($request->start_date->format('Y/m/d')) }}
                             @else
-                                {{ $request->start_date->format('Y/m/d') }} تا {{ $request->end_date->format('Y/m/d') }}
+                                {{ app(\App\Http\Controllers\LeaveRequestController::class)->toJalaliString($request->start_date->format('Y/m/d')) }} تا {{ app(\App\Http\Controllers\LeaveRequestController::class)->toJalaliString($request->end_date->format('Y/m/d')) }}
                             @endif
                             @if($request->type === 'hourly_leave' && $request->start_time)
                                 · {{ substr($request->start_time, 0, 5) }} تا {{ substr($request->end_time, 0, 5) }}

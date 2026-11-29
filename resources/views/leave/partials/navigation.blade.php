@@ -16,6 +16,10 @@
                         داشبورد
                     </a>
                     @if(auth()->user()->role === 'manager')
+                        <a href="{{ route('leave.summary-report') }}"
+                           class="px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('leave.summary-report') ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100' }}">
+                            گزارش مجموع
+                        </a>
                         <a href="{{ route('leave.hourly-report') }}"
                            class="px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('leave.hourly-report') ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100' }}">
                             گزارش ساعتی
@@ -98,6 +102,7 @@
             <a href="{{ route('leave.dashboard') }}" class="block px-3 py-2 rounded-lg text-sm font-medium {{ request()->routeIs('leave.dashboard') ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100' }}">داشبورد</a>
             @if(auth()->user()->role === 'manager')
                 <a href="{{ route('leave.hourly-report') }}" class="block px-3 py-2 rounded-lg text-sm font-medium {{ request()->routeIs('leave.hourly-report') ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100' }}">گزارش ساعتی</a>
+                <a href="{{ route('leave.summary-report') }}" class="block px-3 py-2 rounded-lg text-sm font-medium {{ request()->routeIs('leave.summary-report') ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100' }}">گزارش ماهانه و سالانه</a>
             @endif
             <a href="{{ route('dashboard') }}" class="block px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100">خانه</a>
         </div>
