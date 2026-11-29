@@ -21,7 +21,7 @@
                 $typeColors = [
                     'daily_leave' => 'bg-amber-100 text-amber-700',
                     'hourly_leave' => 'bg-purple-100 text-purple-700',
-                    'sick_leave' => 'bg-red-100 text-red-700',
+                    'sick_leave' => 'bg-teal-100 text-teal-700',
                     'remote' => 'bg-blue-100 text-blue-700',
                 ];
                 $badgeColor = $typeColors[$request->type] ?? 'bg-gray-100 text-gray-700';
