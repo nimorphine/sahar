@@ -129,7 +129,7 @@
                 </div> -->
 
                 {{-- Legend --}}
-                <div class="flex items-center gap-3 text-xs text-gray-500">
+                <div class="flex items-center gap-3 text-xs text-gray-500 mr-auto">
                     <span class="flex items-center gap-1">
                         <span class="h-2.5 w-2.5 rounded-full bg-blue-500"></span> دورکاری
                     </span>
