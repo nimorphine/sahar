@@ -109,7 +109,8 @@
                     <div class="flex items-center gap-3 flex-wrap">
                         <h1 class="text-xl font-bold text-gray-900">مدیریت مانده مرخصی کاربران</h1>
                         <span class="inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                            ماه جاری: {{ $currentJalaliMonth }}
+                            <span class="text-right ml-0.5">ماه جاری</span>
+                            <span class="text-left">{{ $currentJalaliMonth }}</span>
                         </span>
                     </div>
                     <p class="text-sm text-gray-500 mt-1">
