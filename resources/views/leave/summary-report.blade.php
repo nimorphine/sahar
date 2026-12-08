@@ -47,6 +47,8 @@
             'summary_month' => $mode === 'monthly' ? $summaryMonth : null,
             'user_id' => $selectedUserId,
             'status' => $status,
+            'role' => $roleFilter ?? 'employee',
+            'search' => ($search ?? '') !== '' ? $search : null,
         ], fn ($value) => $value !== null && $value !== '');
     @endphp
 
@@ -103,6 +105,18 @@
                       class="flex flex-wrap items-center gap-2">
                     <input type="hidden" name="mode" :value="mode">
 
+                      {{-- Search Filter --}}
+                    <input type="text"
+                           name="search"
+                           value="{{ $search ?? '' }}"
+                           placeholder="جستجوی نام کاربر..."
+                           aria-label="جستجوی نام کاربر"
+                           class="w-40 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 focus:border-blue-500 focus:bg-white focus:outline-none">
+                    <button type="submit"
+                            class="rounded-xl border border-gray-200 bg-white hover:bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors">
+                        جستجو
+                    </button>
+
                     {{-- Mode Switcher --}}
                     <div class="inline-flex rounded-xl border border-gray-200 bg-gray-50 p-0.5">
                         <button type="button"
@@ -143,8 +157,18 @@
                            aria-label="سال شمسی"
                            class="w-20 rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 text-center focus:border-blue-500 focus:bg-white focus:outline-none">
 
+                    <!-- {{-- Role Filter --}}
+                    <select name="role"
+                            onchange="this.form.submit()"
+                            aria-label="فیلتر نقش"
+                            class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 focus:border-blue-500 focus:bg-white focus:outline-none appearance-none bg-no-repeat bg-[left_0.75rem_center] pl-9 pr-3">
+                        <option value="employee" @selected(($roleFilter ?? 'employee') === 'employee')>فقط کارمندان</option>
+                        <option value="all" @selected(($roleFilter ?? 'employee') === 'all')>همه کاربران</option>
+                        <option value="manager" @selected(($roleFilter ?? 'employee') === 'manager')>فقط مدیران</option>
+                    </select> -->
+
                     {{-- User Filter --}}
-                    <select name="user_id"
+                    <!-- <select name="user_id"
                             onchange="this.form.submit()"
                             aria-label="فیلتر عضو"
                             class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 focus:border-blue-500 focus:bg-white focus:outline-none appearance-none bg-no-repeat bg-[left_0.75rem_center] pl-9 pr-3">
@@ -154,7 +178,7 @@
                                 {{ $user->name }}
                             </option>
                         @endforeach
-                    </select>
+                    </select> -->
 
                     {{-- Status Filter --}}
                     <select name="status"
@@ -227,7 +251,7 @@
                             </tr>
                         @endforelse
                     </tbody>
-                    @if($memberSummary->count() > 1)
+                    <!-- @if($memberSummary->count() > 1)
                         <tfoot class="bg-gray-50 border-t border-gray-200 font-semibold text-gray-800">
                             <tr>
                                 <td class="px-5 py-3 whitespace-nowrap">جمع کل</td>
@@ -252,9 +276,15 @@
                                 </td>
                             </tr>
                         </tfoot>
-                    @endif
+                    @endif -->
                 </table>
             </div>
+
+            @if($memberSummary->hasPages())
+                <div class="px-6 py-4 border-t border-gray-100 bg-gray-50/50">
+                    {{ $memberSummary->withQueryString()->links('components.pagination') }}
+                </div>
+            @endif
         </section>
     </div>
 

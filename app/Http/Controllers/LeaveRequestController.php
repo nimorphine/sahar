@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreLeaveRequestRequest;
 use App\Models\LeaveRequest;
 use App\Models\User;
+use App\Services\LeaveBalanceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LeaveRequestController extends Controller
 {
+    public function __construct(
+        private readonly LeaveBalanceService $leaveBalanceService
+    ) {}
+
     /**
      * Display dashboard with today's status and calendar.
      */
@@ -37,7 +42,7 @@ class LeaveRequestController extends Controller
         }
 
         $users = auth()->user()->role === 'manager'
-            ? User::select('id', 'name')->orderBy('name')->get()
+            ? User::select('id', 'name')->where('role', 'employee')->orderBy('name')->get()
             : collect();
 
         return view('leave.dashboard', compact('todayRemote', 'todayLeave', 'pendingRequests', 'users'));
@@ -154,6 +159,9 @@ class LeaveRequestController extends Controller
         $approvedAt = $validated['type'] === 'remote' ? now() : null;
         $isHourly = $validated['type'] === 'hourly_leave';
 
+        $oldUserId = $leaveRequest->user_id;
+        $oldDeductibleDays = $this->leaveBalanceService->calculateDeductibleDays($leaveRequest);
+
         // 5. ذخیره user_id جدید در آپدیت
         $leaveRequest->update([
             'user_id' => $targetUserId,
@@ -167,6 +175,15 @@ class LeaveRequestController extends Controller
             'approved_by' => $approvedBy,
             'approved_at' => $approvedAt,
         ]);
+
+        $leaveRequest->refresh();
+        $newDeductibleDays = $this->leaveBalanceService->calculateDeductibleDays($leaveRequest);
+        $this->leaveBalanceService->syncLeaveRequestTransition(
+            $oldUserId,
+            $oldDeductibleDays,
+            $leaveRequest->user_id,
+            $newDeductibleDays
+        );
 
         $message = $validated['type'] === 'remote'
             ? 'درخواست دورکاری با موفقیت ویرایش و تایید شد.'
@@ -182,7 +199,14 @@ class LeaveRequestController extends Controller
     {
         abort_unless(($leaveRequest->user_id === auth()->id() || auth()->user()->role === 'manager') && Carbon::parse($leaveRequest->start_date)->startOfDay()->gte(Carbon::today()), 403);
 
+        $oldUserId = $leaveRequest->user_id;
+        $oldDeductibleDays = $this->leaveBalanceService->calculateDeductibleDays($leaveRequest);
+
         $leaveRequest->delete();
+
+        if ($oldDeductibleDays > 0) {
+            $this->leaveBalanceService->applyUsedDaysDelta($oldUserId, -$oldDeductibleDays);
+        }
 
         return redirect()->route('leave.dashboard')->with('success', 'درخواست با موفقیت حذف شد.');
     }
@@ -194,11 +218,20 @@ class LeaveRequestController extends Controller
     {
         abort_unless(auth()->user()->isManager(), 403);
 
+        $oldDeductibleDays = $this->leaveBalanceService->calculateDeductibleDays($leaveRequest);
+
         $leaveRequest->update([
             'status' => 'approved',
             'approved_by' => auth()->id(),
             'approved_at' => now(),
         ]);
+
+        $leaveRequest->refresh();
+        $newDeductibleDays = $this->leaveBalanceService->calculateDeductibleDays($leaveRequest);
+        $this->leaveBalanceService->applyUsedDaysDelta(
+            $leaveRequest->user_id,
+            round($newDeductibleDays - $oldDeductibleDays, 2)
+        );
 
         return redirect()->route('leave.dashboard')->with('success', 'درخواست مرخصی تایید شد.');
     }
@@ -210,11 +243,17 @@ class LeaveRequestController extends Controller
     {
         abort_unless(auth()->user()->isManager(), 403);
 
+        $oldDeductibleDays = $this->leaveBalanceService->calculateDeductibleDays($leaveRequest);
+
         $leaveRequest->update([
             'status' => 'rejected',
             'approved_by' => auth()->id(),
             'approved_at' => now(),
         ]);
+
+        if ($oldDeductibleDays > 0) {
+            $this->leaveBalanceService->applyUsedDaysDelta($leaveRequest->user_id, -$oldDeductibleDays);
+        }
 
         return redirect()->route('leave.dashboard')->with('success', 'درخواست مرخصی رد شد.');
     }
@@ -228,6 +267,10 @@ class LeaveRequestController extends Controller
     public function events(Request $request): JsonResponse
     {
         $filter = $request->input('filter', 'all');
+        $roleFilter = $request->input('role', 'employee');
+        if (! in_array($roleFilter, ['employee', 'manager', 'all'], true)) {
+            $roleFilter = 'employee';
+        }
         $user = auth()->user();
 
         $startInput = $request->input('start') ?? $request->input('start_at');
@@ -238,7 +281,9 @@ class LeaveRequestController extends Controller
 
         $query = LeaveRequest::with('user')
             ->when($endDate, fn ($q) => $q->where('start_date', '<=', $endDate))
-            ->when($startDate, fn ($q) => $q->where('end_date', '>=', $startDate));
+            ->when($startDate, fn ($q) => $q->where('end_date', '>=', $startDate))
+            ->when($roleFilter === 'employee', fn ($q) => $q->whereHas('user', fn ($uq) => $uq->where('role', 'employee')))
+            ->when($roleFilter === 'manager', fn ($q) => $q->whereHas('user', fn ($uq) => $uq->whereIn('role', ['manager', 'admin'])));
 
         if ($filter === 'mine' && $user) {
             $query->forUser($user->id);
@@ -592,16 +637,30 @@ class LeaveRequestController extends Controller
         $monthlyCapHours = 8;
         $capMinutes = $monthlyCapHours * 60;
 
-        $users = User::select('id', 'name')->orderBy('name')->get();
+        $roleFilter = $request->input('role', 'employee');
+        if (! in_array($roleFilter, ['employee', 'manager', 'all'], true)) {
+            $roleFilter = 'employee';
+        }
+
+        $search = trim((string) $request->input('search', ''));
+
+        $users = User::select('id', 'name')
+            ->when($roleFilter === 'employee', fn ($q) => $q->where('role', 'employee'))
+            ->when($roleFilter === 'manager', fn ($q) => $q->whereIn('role', ['manager', 'admin']))
+            ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
+            ->orderBy('name')
+            ->paginate(10)
+            ->withQueryString();
 
         $hourlyRequestsByUser = LeaveRequest::query()
             ->where('type', 'hourly_leave')
             ->where('status', 'approved')
+            ->whereIn('user_id', $users->pluck('id'))
             ->whereBetween('start_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
             ->get(['user_id', 'start_time', 'end_time'])
             ->groupBy('user_id');
 
-        $hourlySummary = $users->map(function (User $user) use ($hourlyRequestsByUser, $capMinutes): array {
+        $hourlySummary = $users->through(function (User $user) use ($hourlyRequestsByUser, $capMinutes): array {
             $requests = $hourlyRequestsByUser->get($user->id, collect());
 
             $totalMinutes = $requests->sum(function (LeaveRequest $item): int {
@@ -624,15 +683,15 @@ class LeaveRequestController extends Controller
                 'equivalent_days' => $equivalentDays,
                 'percentage' => $percentage,
             ];
-        })
-            ->sortByDesc('total_minutes')
-            ->values();
+        });
 
         return view('leave.hourly-report', compact(
             'hourlySummary',
             'summaryYear',
             'summaryMonth',
-            'monthlyCapHours'
+            'monthlyCapHours',
+            'roleFilter',
+            'search'
         ));
     }
 
@@ -643,7 +702,7 @@ class LeaveRequestController extends Controller
     {
         abort_unless(auth()->user()->role === 'manager', 403);
 
-        $data = $this->buildSummaryReportData($request);
+        $data = $this->buildSummaryReportData($request, true);
 
         return view('leave.summary-report', $data);
     }
@@ -655,7 +714,7 @@ class LeaveRequestController extends Controller
     {
         abort_unless(auth()->user()->role === 'manager', 403);
 
-        $data = $this->buildSummaryReportData($request);
+        $data = $this->buildSummaryReportData($request, false);
         $statusLabel = $data['statusLabels'][$data['status']] ?? $data['status'];
 
         $fileName = $data['mode'] === 'yearly'
@@ -713,7 +772,7 @@ class LeaveRequestController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function buildSummaryReportData(Request $request): array
+    private function buildSummaryReportData(Request $request, bool $paginate = false): array
     {
         [$currentJalaliYear, $currentJalaliMonth] = array_map('intval', explode('/', $this->toJalaliString(Carbon::today())));
 
@@ -754,20 +813,41 @@ class LeaveRequestController extends Controller
             $periodLabel = $this->jalaliMonthName($summaryMonth).' '.$this->toPersianDigits($summaryYear);
         }
 
-        $allUsers = User::select('id', 'name')->orderBy('name')->get();
-        $users = $selectedUserId
-            ? $allUsers->where('id', $selectedUserId)->values()
-            : $allUsers;
+        $roleFilter = $request->input('role', 'employee');
+        if (! in_array($roleFilter, ['employee', 'manager', 'all'], true)) {
+            $roleFilter = 'employee';
+        }
+
+        $search = trim((string) $request->input('search', ''));
+
+        $allUsers = User::select('id', 'name')
+            ->when($roleFilter === 'employee', fn ($q) => $q->where('role', 'employee'))
+            ->when($roleFilter === 'manager', fn ($q) => $q->whereIn('role', ['manager', 'admin']))
+            ->orderBy('name')
+            ->get();
+
+        $usersQuery = User::select('id', 'name')
+            ->when($roleFilter === 'employee', fn ($q) => $q->where('role', 'employee'))
+            ->when($roleFilter === 'manager', fn ($q) => $q->whereIn('role', ['manager', 'admin']))
+            ->when($selectedUserId, fn ($q) => $q->where('id', $selectedUserId))
+            ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
+            ->orderBy('name');
+
+        $users = $paginate
+            ? $usersQuery->paginate(10)->withQueryString()
+            : $usersQuery->get();
+
+        $userIds = $users->pluck('id');
 
         $requestsByUser = LeaveRequest::query()
-            ->when($selectedUserId, fn ($q) => $q->where('user_id', $selectedUserId))
+            ->whereIn('user_id', $userIds)
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->where('start_date', '<=', $periodEnd->toDateString())
             ->where('end_date', '>=', $periodStart->toDateString())
             ->get(['user_id', 'type', 'start_date', 'end_date', 'start_time', 'end_time', 'status'])
             ->groupBy('user_id');
 
-        $memberSummary = $users->map(function (User $user) use ($requestsByUser, $periodStart, $periodEnd): array {
+        $mapUserSummary = function (User $user) use ($requestsByUser, $periodStart, $periodEnd): array {
             $requests = $requestsByUser->get($user->id, collect());
 
             $stats = [
@@ -829,24 +909,28 @@ class LeaveRequestController extends Controller
                 ],
                 'total_leave_days' => $totalLeaveDays,
             ];
-        })
-            ->sortByDesc('total_leave_days')
-            ->values();
+        };
 
-        $totalHourlyMinutes = (int) $memberSummary->sum('hourly_leave.total_minutes');
+        $memberSummary = $paginate
+            ? $users->through($mapUserSummary)
+            : $users->map($mapUserSummary)->sortByDesc('total_leave_days')->values();
+
+        $summaryItems = $paginate ? collect($memberSummary->items()) : $memberSummary;
+
+        $totalHourlyMinutes = (int) $summaryItems->sum('hourly_leave.total_minutes');
         $totals = [
-            'daily_leave_days' => (int) $memberSummary->sum('daily_leave.days'),
-            'daily_leave_count' => (int) $memberSummary->sum('daily_leave.count'),
+            'daily_leave_days' => (int) $summaryItems->sum('daily_leave.days'),
+            'daily_leave_count' => (int) $summaryItems->sum('daily_leave.count'),
             'hourly_leave_minutes' => $totalHourlyMinutes,
             'hourly_leave_duration' => $this->formatPersianDuration($totalHourlyMinutes),
             'hourly_leave_equivalent_days' => round($totalHourlyMinutes / 480, 1),
-            'hourly_leave_count' => (int) $memberSummary->sum('hourly_leave.count'),
-            'sick_leave_days' => (int) $memberSummary->sum('sick_leave.days'),
-            'sick_leave_count' => (int) $memberSummary->sum('sick_leave.count'),
-            'remote_days' => (int) $memberSummary->sum('remote.days'),
-            'remote_count' => (int) $memberSummary->sum('remote.count'),
+            'hourly_leave_count' => (int) $summaryItems->sum('hourly_leave.count'),
+            'sick_leave_days' => (int) $summaryItems->sum('sick_leave.days'),
+            'sick_leave_count' => (int) $summaryItems->sum('sick_leave.count'),
+            'remote_days' => (int) $summaryItems->sum('remote.days'),
+            'remote_count' => (int) $summaryItems->sum('remote.count'),
             'total_leave_days' => round(
-                $memberSummary->sum('daily_leave.days') + $memberSummary->sum('sick_leave.days') + ($totalHourlyMinutes / 480) + $memberSummary->sum('remote.days'),
+                $summaryItems->sum('daily_leave.days') + $summaryItems->sum('sick_leave.days') + ($totalHourlyMinutes / 480) + $summaryItems->sum('remote.days'),
                 1
             ),
         ];
@@ -867,6 +951,8 @@ class LeaveRequestController extends Controller
             'statusLabels' => $statusLabels,
             'periodLabel' => $periodLabel,
             'allUsers' => $allUsers,
+            'roleFilter' => $roleFilter,
+            'search' => $search,
             'memberSummary' => $memberSummary,
             'totals' => $totals,
         ];

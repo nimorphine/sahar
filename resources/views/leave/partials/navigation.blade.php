@@ -15,14 +15,22 @@
                        class="px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('leave.dashboard') ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100' }}">
                         داشبورد
                     </a>
-                    @if(auth()->user()->role === 'manager')
+                    @if(auth()->user()->isManager())
+                        <a href="{{ route('users.index') }}"
+                           class="px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('users.*') ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100' }}">
+                            مدیریت کاربران
+                        </a>
                         <a href="{{ route('leave.summary-report') }}"
                            class="px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('leave.summary-report') ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100' }}">
-                            گزارش مجموع
+                            مجموع مرخصی‌ها
                         </a>
                         <a href="{{ route('leave.hourly-report') }}"
                            class="px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('leave.hourly-report') ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100' }}">
-                            گزارش ساعتی
+                            مرخصی‌های ساعتی
+                        </a>
+                        <a href="{{ route('leave.balances.index') }}"
+                           class="px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('leave.balances.*') ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100' }}">
+                            مانده مرخصی‌ها
                         </a>
                     @endif
                     <!-- <a href="{{ route('dashboard') }}"
@@ -103,6 +111,10 @@
             @if(auth()->user()->role === 'manager')
                 <a href="{{ route('leave.hourly-report') }}" class="block px-3 py-2 rounded-lg text-sm font-medium {{ request()->routeIs('leave.hourly-report') ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100' }}">گزارش ساعتی</a>
                 <a href="{{ route('leave.summary-report') }}" class="block px-3 py-2 rounded-lg text-sm font-medium {{ request()->routeIs('leave.summary-report') ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100' }}">گزارش ماهانه و سالانه</a>
+            @endif
+            @if(auth()->user()->isManager())
+                <a href="{{ route('leave.balances.index') }}" class="block px-3 py-2 rounded-lg text-sm font-medium {{ request()->routeIs('leave.balances.*') ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100' }}">مانده مرخصی</a>
+                <a href="{{ route('users.index') }}" class="block px-3 py-2 rounded-lg text-sm font-medium {{ request()->routeIs('users.*') ? 'bg-blue-50 text-blue-700' : 'text-gray-700 hover:bg-gray-100' }}">مدیریت کاربران</a>
             @endif
             <a href="{{ route('dashboard') }}" class="block px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100">خانه</a>
         </div>

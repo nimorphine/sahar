@@ -53,7 +53,27 @@
                     </p>
                 </div>
 
-                <form method="GET" action="{{ route('leave.hourly-report') }}" class="flex items-center gap-2">
+                <form method="GET" action="{{ route('leave.hourly-report') }}" class="flex flex-wrap items-center gap-2">
+                    <input type="text"
+                           name="search"
+                           value="{{ $search ?? '' }}"
+                           placeholder="جستجوی نام کاربر..."
+                           aria-label="جستجوی نام کاربر"
+                           class="w-40 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 focus:border-blue-500 focus:bg-white focus:outline-none">
+                    <button type="submit"
+                            class="rounded-xl border border-gray-200 bg-white hover:bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors">
+                        جستجو
+                    </button>
+
+                    <!-- <select name="role"
+                            onchange="this.form.submit()"
+                            aria-label="فیلتر نقش"
+                            class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 focus:border-blue-500 focus:bg-white focus:outline-none appearance-none bg-no-repeat bg-[left_0.75rem_center] pl-9 pr-3">
+                        <option value="employee" @selected(($roleFilter ?? 'employee') === 'employee')>فقط کارمندان</option>
+                        <option value="all" @selected(($roleFilter ?? 'employee') === 'all')>همه کاربران</option>
+                        <option value="manager" @selected(($roleFilter ?? 'employee') === 'manager')>فقط مدیران</option>
+                    </select> -->
+
                     <select name="summary_month"
                             onchange="this.form.submit()"
                             class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 focus:border-blue-500 focus:bg-white focus:outline-none appearance-none bg-no-repeat bg-[left_0.75rem_center] pl-9 pr-3">
@@ -81,9 +101,9 @@
                         <tr>
                             <th class="px-5 py-3 font-semibold">همکار</th>
                             <th class="px-4 py-3 font-semibold text-center">دفعات</th>
-                            <th class="px-4 py-3 font-semibold">مجموع ساعت</th>
+                            <th class="px-4 py-3 font-semibold text-center">مجموع ساعت</th>
                             <th class="px-4 py-3 font-semibold text-center">معادل روز (۸ ساعته)</th>
-                            <th class="px-5 py-3 font-semibold min-w-52">وضعیت سقف ماهانه (۸ ساعت)</th>
+                            <th class="px-5 py-3 font-semibold min-w-52 text-center">وضعیت سقف ماهانه (۸ ساعت)</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
@@ -102,7 +122,7 @@
                                 <td class="px-4 py-3 text-center text-gray-600 whitespace-nowrap">
                                     {{ $toFa($row['count']) }}
                                 </td>
-                                <td class="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">
+                                <td class="px-4 py-3 font-medium text-center text-gray-800 whitespace-nowrap">
                                     {{ $row['duration_label'] }}
                                 </td>
                                 <td class="px-4 py-3 text-center text-gray-600 whitespace-nowrap">
@@ -135,6 +155,12 @@
                     </tbody>
                 </table>
             </div>
+
+            @if($hourlySummary->hasPages())
+                 <div class="px-6 py-4 border-t border-gray-100 bg-gray-50/50">
+                    {{ $hourlySummary->withQueryString()->links('components.pagination') }}
+                </div>
+            @endif
         </section>
     </div>
 

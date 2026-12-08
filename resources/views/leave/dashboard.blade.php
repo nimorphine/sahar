@@ -116,27 +116,17 @@
                 </div>
 
                 {{-- Filter Bar --}}
-                <div class="sm:me-auto flex items-center gap-1 bg-gray-100 rounded-xl p-0" x-data="{ filter: 'all' }">
-                    <!-- <button @click="filter = 'all'; window.teamCalendar && window.teamCalendar.refetchEvents()"
-                            :class="filter === 'all' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'"
-                            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
-                            x-on:click="document.getElementById('calendarFilter').value = 'all'">
-                        همه تیم
-                    </button>
-                    <button @click="filter = 'department'; window.teamCalendar && window.teamCalendar.refetchEvents()"
-                            :class="filter === 'department' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'"
-                            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
-                            x-on:click="document.getElementById('calendarFilter').value = 'department'">
-                        تیم من
-                    </button>
-                    <button @click="filter = 'mine'; window.teamCalendar && window.teamCalendar.refetchEvents()"
-                            :class="filter === 'mine' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'"
-                            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
-                            x-on:click="document.getElementById('calendarFilter').value = 'mine'">
-                        وضعیت‌های من
-                    </button> -->
+                <!-- <div class="sm:me-auto flex items-center gap-2" x-data="{ filter: 'all' }">
+                    <select id="calendarRoleFilter"
+                            onchange="window.teamCalendar && window.teamCalendar.refetchEvents()"
+                            aria-label="فیلتر نقش"
+                            class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 focus:border-blue-500 focus:bg-white focus:outline-none">
+                        <option value="employee" selected>فقط کارمندان</option>
+                        <option value="all">همه کاربران</option>
+                        <option value="manager">فقط مدیران</option>
+                    </select>
                     <input type="hidden" id="calendarFilter" value="all">
-                </div>
+                </div> -->
 
                 {{-- Legend --}}
                 <div class="flex items-center gap-3 text-xs text-gray-500">
@@ -529,7 +519,13 @@
                         filter = filterEl.value;
                     }
 
-                    var url = '{{ route('leave.events') }}?start=' + encodeURIComponent(startGStr) + '&end=' + encodeURIComponent(endGStr) + '&filter=' + encodeURIComponent(filter);
+                    var roleFilter = 'employee';
+                    var roleEl = document.getElementById('calendarRoleFilter');
+                    if (roleEl && roleEl.value) {
+                        roleFilter = roleEl.value;
+                    }
+
+                    var url = '{{ route('leave.events') }}?start=' + encodeURIComponent(startGStr) + '&end=' + encodeURIComponent(endGStr) + '&filter=' + encodeURIComponent(filter) + '&role=' + encodeURIComponent(roleFilter);
 
                     this.loading = true;
                     fetch(url)
